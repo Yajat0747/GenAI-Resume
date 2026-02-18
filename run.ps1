@@ -1,26 +1,44 @@
-Write-Host "🚀 Starting Generative Resume Screening System..."
+Write-Host "Starting system..."
 
-# Absolute paths (VERY IMPORTANT on Windows)
-$VENV = ".\venv\Scripts"
-$PYTHON = "$VENV\python.exe"
+$PYTHON = ".\venv\Scripts\python.exe"
 
-# Sanity check
 if (!(Test-Path $PYTHON)) {
-    Write-Host "❌ Virtual environment not found. Run: python -m venv venv"
+    Write-Host "Virtual environment not found"
     exit
 }
 
-# Start FastAPI backend
-Start-Process powershell -ArgumentList `
-"-NoExit", `
-"-Command", `
-"& $PYTHON -m uvicorn main:app --reload --port 8000"
+Write-Host "Starting FastAPI..."
+Start-Process -FilePath $PYTHON -ArgumentList @(
+    "-m",
+    "uvicorn",
+    "main:app",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "8000"
+)
 
-# Wait to ensure backend binds to port
-Start-Sleep -Seconds 4
+Write-Host "Waiting for backend..."
 
-# Start Streamlit frontend
-Start-Process powershell -ArgumentList `
-"-NoExit", `
-"-Command", `
-"& $PYTHON -m streamlit run app.py"
+$ready = $false
+for ($i = 0; $i -lt 20; $i++) {
+    Start-Sleep 1
+    try {
+        Invoke-WebRequest "http://127.0.0.1:8000/health" -TimeoutSec 1 | Out-Null
+        $ready = $true
+        break
+    } catch {}
+}
+
+if (-not $ready) {
+    Write-Host "Backend failed to start"
+    exit
+}
+
+Write-Host "Starting Streamlit..."
+Start-Process -FilePath $PYTHON -ArgumentList @(
+    "-m",
+    "streamlit",
+    "run",
+    "app.py"
+)

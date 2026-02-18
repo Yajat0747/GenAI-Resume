@@ -1,6 +1,9 @@
 import streamlit as st
 import requests
 
+# --------------------------------
+# Page config
+# --------------------------------
 st.set_page_config(
     page_title="Strict Resume Screener",
     layout="centered"
@@ -9,6 +12,18 @@ st.set_page_config(
 st.title("Strict Resume Screening System")
 st.markdown("Upload up to **10 resumes**. Each resume is evaluated strictly and ranked.")
 
+# --------------------------------
+# Backend health pre-check
+# --------------------------------
+try:
+    requests.get("http://127.0.0.1:8000/health", timeout=2)
+except:
+    st.error("🚫 Backend is not running. Please start FastAPI first.")
+    st.stop()
+
+# --------------------------------
+# Inputs
+# --------------------------------
 job_desc = st.text_area("📌 Job Description", height=200)
 
 resume_files = st.file_uploader(
@@ -17,7 +32,17 @@ resume_files = st.file_uploader(
     accept_multiple_files=True
 )
 
-if st.button("Analyze & Rank Resumes"):
+# Init processing lock
+if "processing" not in st.session_state:
+    st.session_state.processing = False
+
+# --------------------------------
+# Analyze button
+# --------------------------------
+if st.button(
+    "Analyze & Rank Resumes",
+    disabled=st.session_state.processing
+):
     if not job_desc or not resume_files:
         st.warning("Please provide a Job Description and at least one Resume.")
         st.stop()
@@ -26,51 +51,68 @@ if st.button("Analyze & Rank Resumes"):
         st.error("You can upload a maximum of 10 resumes.")
         st.stop()
 
+    st.session_state.processing = True
+
     results = []
 
-    with st.spinner("Analyzing resumes..."):
-        for resume_file in resume_files:
-            try:
-                response = requests.post(
-                    "http://127.0.0.1:8000/analyze",
-                    data={"job_description": job_desc},
-                    files={"resume": resume_file},
-                    timeout=120
-                )
+    progress = st.progress(0)
+    status = st.empty()
 
-                result = response.json()
+    total = len(resume_files)
 
-                if result.get("status") == "success":
-                    analysis = result["analysis"]
-                    total_score = analysis["score_breakdown"]["total_score"]
+    for idx, resume_file in enumerate(resume_files, start=1):
+        status.info(f"Analyzing resume {idx} / {total}: {resume_file.name}")
+        progress.progress(idx / total)
 
-                    results.append({
-                        "name": resume_file.name,
-                        "score": total_score,
-                        "analysis": analysis
-                    })
-                else:
-                    results.append({
-                        "name": resume_file.name,
-                        "score": 0,
-                        "analysis": None,
-                        "reason": result.get("reason", "Rejected")
-                    })
+        try:
+            response = requests.post(
+                "http://127.0.0.1:8000/analyze",
+                data={"job_description": job_desc},
+                files={"resume": resume_file},
+                timeout=120
+            )
 
-            except Exception as e:
+            result = response.json()
+
+            if result.get("status") == "success":
+                analysis = result["analysis"]
+                total_score = analysis["score_breakdown"]["total_score"]
+
+                results.append({
+                    "name": resume_file.name,
+                    "score": total_score,
+                    "analysis": analysis
+                })
+            else:
                 results.append({
                     "name": resume_file.name,
                     "score": 0,
                     "analysis": None,
-                    "reason": str(e)
+                    "reason": result.get("reason", "Rejected")
                 })
 
-    # 🔢 SORT BY SCORE (DESCENDING)
+        except Exception as e:
+            results.append({
+                "name": resume_file.name,
+                "score": 0,
+                "analysis": None,
+                "reason": str(e)
+            })
+
+    st.session_state.processing = False
+    progress.empty()
+    status.empty()
+
+    # --------------------------------
+    # Ranking
+    # --------------------------------
     ranked = sorted(results, key=lambda x: x["score"], reverse=True)
 
     st.success("✅ Resume ranking completed")
 
-    # 🏆 LEADERBOARD
+    # --------------------------------
+    # Leaderboard
+    # --------------------------------
     st.subheader("🏆 Resume Ranking (Best → Worst)")
     for idx, item in enumerate(ranked, start=1):
         st.markdown(
@@ -78,7 +120,9 @@ if st.button("Analyze & Rank Resumes"):
             f"**Total Score:** {item['score']} / 100"
         )
 
-    # 📄 DETAILED REPORTS
+    # --------------------------------
+    # Detailed reports
+    # --------------------------------
     for idx, item in enumerate(ranked, start=1):
         st.divider()
         st.subheader(f"📄 #{idx} — {item['name']}")

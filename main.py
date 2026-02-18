@@ -66,6 +66,16 @@ def calculate_final_score(llm_scores: dict, similarity: float) -> dict:
         "final_decision": decision
     }
 
+# -----------------------------
+# Health Check Endpoint
+# -----------------------------
+@app.get("/health")
+def health_check():
+    return {
+        "status": "ok",
+        "service": "resume-screening-api"
+    }
+
 
 @app.post("/analyze")
 async def analyze_resume(
